@@ -1,0 +1,181 @@
+version: '3.8'
+
+services:
+  # Zookeeper - необходим для Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - k2-network
+
+  # Apache Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - k2-network
+
+  # PostgreSQL для order-service и user-service (ИСПРАВЛЕН ОТСТУП)
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: order_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - k2-network
+    healthcheck: # ДОБАВЛЕН БЛОК ПРОВЕРКИ ЗДОРОВЬЯ
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # MongoDB для geo-service
+  mongo:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - k2-network
+
+  # API Gateway на Node.js
+  api-gateway:
+    build:
+      context: ../services/api-gateway
+      dockerfile: Dockerfile
+    container_name: infra-api-gateway-1
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../services/api-gateway:/app
+      - /app/node_modules
+    command: node index.js
+    environment:
+      NODE_ENV: development
+      PORT: 8080
+      KAFKA_BROKER: kafka:29092
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: order_db
+      MONGO_URI: mongodb://admin:admin@mongo:27017
+    depends_on:
+      user-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      mongo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8080/gateway-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - k2-network
+
+  # Сервис Заказов (Python/FastAPI)
+  order-service:
+    build:
+      context: ../services/order-service
+      dockerfile: Dockerfile
+    container_name: order-service
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: order_db
+      KAFKA_BROKER: kafka:29092
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - k2-network
+
+  # Сервис Пользователей (Python/FastAPI)
+  user-service:
+    build:
+      context: ../services/user-service
+      dockerfile: Dockerfile
+    image: infra-user-service
+    ports:
+      - "8081:5000"
+    environment:
+      DB_HOST: postgres
+      DB_NAME: users_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_PORT: 5432
+      DB_CONNECT_TIMEOUT: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - k2-network
+
+  # Сервис Геопозиции (Go/Golang)
+  geo-service:
+    build:
+      context: ../services/geo-service
+      dockerfile: Dockerfile
+    container_name: geo-service
+    ports:
+      - "8001:8001"
+    depends_on:
+      - mongo
+    environment:
+      MONGO_URI: mongodb://admin:admin@mongo:27017
+      MONGO_DB: geo_db
+    networks:
+      - k2-network
+
+volumes:
+  postgres_data:
+  mongo_data:
+
+networks:
+  k2-network:
+    driver: bridge
