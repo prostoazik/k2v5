@@ -1,6 +1,8 @@
 import os
 from pydantic_settings import BaseSettings
+import sys
 
+print("config loaded", file=sys.stderr)
 
 class Settings(BaseSettings):
     # PostgreSQL

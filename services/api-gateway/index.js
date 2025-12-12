@@ -75,11 +75,11 @@ app.get('/users', userServiceProxy);
 // чтобы не усложнять, пока мы чиним /users
 
 // 2. Маршруты для заказов (Order Service)
-app.use('/orders', proxyToService('order-service', 8000));
+app.use('/orders', proxyToService('order-service', 8000, '/orders'));
 
 
 // 3. Маршруты для гео-данных (Geo Service)
-app.use('/geo', proxyToService('geo-service', 8001));
+app.use('/geo', proxyToService('geo-service', 8001, '/geo'));
 
 
 // 4. Health Check для самого шлюза

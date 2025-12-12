@@ -91,7 +91,7 @@ func main() {
 	// Запустить Kafka consumer в отдельной горутине
 	kafkaBrokers := os.Getenv("KAFKA_BROKER")
 	if kafkaBrokers == "" {
-		kafkaBrokers = "kafka:29092"
+		kafkaBrokers = "kafka:9092"
 	}
 	go StartKafkaConsumer(kafkaBrokers)
 

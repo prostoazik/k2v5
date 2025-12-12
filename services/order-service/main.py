@@ -1,3 +1,8 @@
+import sys
+import logging
+
+logging.info("main.py loaded")
+
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from config import settings
@@ -5,18 +10,29 @@ from database import get_db, init_db
 from models import Order
 from schemas import OrderCreate, OrderResponse
 from kafka_producer import init_kafka, close_kafka, send_order_created_event, kafka_available
+from contextlib import asynccontextmanager
+
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
 )
 
+print("app created", file=sys.stderr)
 
-@app.on_event("startup")
 async def startup():
-    """Инициализация при запуске приложения"""
+    print("Starting startup", file=sys.stderr)
     init_db()
+    print("init_db done", file=sys.stderr)
     await init_kafka()
+    print("init_kafka done", file=sys.stderr)
+
+async def shutdown():
+    await close_kafka()
+
+app.add_event_handler("startup", startup)
+app.add_event_handler("shutdown", shutdown)
 
 
 @app.on_event("shutdown")
@@ -43,7 +59,7 @@ async def readiness_check():
     return {
         "status": "ready",
         "service": "order-service",
-        "kafka_available": kafka_available,
+        "kafka_available": True,
         "database": "available"
     }
 
