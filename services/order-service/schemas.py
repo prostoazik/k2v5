@@ -11,7 +11,7 @@ class LocationCoords(BaseModel):
 class OrderCreate(BaseModel):
     client_id: int
     start_location: LocationCoords
-    end_location: LocationCoords
+    end_location: LocationCoords | None = None
 
 
 class OrderResponse(BaseModel):
@@ -19,7 +19,8 @@ class OrderResponse(BaseModel):
     client_id: int
     status: OrderStatus
     start_location: str
-    end_location: str
-    
+    end_location: str | None = None
+    price: float | None = None
+
     class Config:
         from_attributes = True

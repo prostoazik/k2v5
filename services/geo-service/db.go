@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -30,6 +31,22 @@ func InitMongoDB(mongoURI string) error {
 
 	MongoClient = client
 	log.Println("✓ Connected to MongoDB")
+
+	// Ensure 2dsphere index on driver_locations.location
+	go func() {
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel2()
+		coll := MongoClient.Database("geo_db").Collection("driver_locations")
+		idxModel := mongo.IndexModel{
+			Keys:    bson.D{{Key: "location", Value: "2dsphere"}},
+			Options: options.Index().SetBackground(true).SetName("location_2dsphere"),
+		}
+		if _, err := coll.Indexes().CreateOne(ctx2, idxModel); err != nil {
+			log.Printf("Failed to create 2dsphere index: %v", err)
+		} else {
+			log.Println("Ensured 2dsphere index on driver_locations.location")
+		}
+	}()
 	return nil
 }
 

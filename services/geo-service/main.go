@@ -108,6 +108,7 @@ func main() {
 	// Маршруты
 	router.GET("/health", HealthHandler)
 	router.PUT("/drivers/location", UpdateDriverLocation)
+	router.GET("/drivers/nearby", GetNearbyDrivers)
 	router.GET("/ws/drivers", WebSocketHandler)
 
 	// Запустить сервер

@@ -1,0 +1,8 @@
+-- create wallets table
+CREATE TABLE IF NOT EXISTS wallets (
+  id SERIAL PRIMARY KEY,
+  driver_id BIGINT NOT NULL UNIQUE,
+  balance NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+  blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
