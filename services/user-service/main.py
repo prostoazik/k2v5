@@ -21,6 +21,16 @@ class UserCreate(BaseModel):
 class User(UserCreate):
     id: int
 
+
+class DriverCreate(BaseModel):
+    name: str
+    phone: str | None = None
+    wallet: float | None = 0.0
+
+
+class Driver(DriverCreate):
+    id: int
+
 def get_db_connection(db_name=None):
     return psycopg2.connect(
         host=DB_HOST,
@@ -66,6 +76,15 @@ def initialize_db_blocking():
                 role VARCHAR(50) NOT NULL
             );
         """)
+        # Таблица драйверов с кошельком
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS drivers (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(255) NOT NULL,
+                phone VARCHAR(50),
+                wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0.00
+            );
+        """)
         print("Таблица users готова.", flush=True)
         cur.close()
         conn.close()
@@ -98,7 +117,101 @@ def _create_user_blocking(user: UserCreate):
     finally:
         conn.close()
 
+
+def _create_driver_blocking(driver: DriverCreate):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            "INSERT INTO drivers (name, phone, wallet_balance) VALUES (%s, %s, %s) RETURNING id",
+            (driver.name, driver.phone, driver.wallet or 0.0)
+        )
+        new_id = cur.fetchone()['id']
+        conn.commit()
+        return Driver(id=new_id, **driver.dict())
+    except Exception as e:
+        conn.rollback()
+        print(f"Error creating driver: {e}", flush=True)
+        raise e
+    finally:
+        conn.close()
+
+
+def _list_drivers_blocking():
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT id, name, phone, wallet_balance as wallet FROM drivers ORDER BY id DESC")
+        rows = cur.fetchall()
+        return rows
+    finally:
+        conn.close()
+
+
+def _get_driver_blocking(driver_id: int):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT id, name, phone, wallet_balance as wallet FROM drivers WHERE id = %s", (driver_id,))
+        row = cur.fetchone()
+        return row
+    finally:
+        conn.close()
+
+
+def _update_driver_blocking(driver_id: int, payload: dict):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        fields = []
+        values = []
+        for k in ('name', 'phone'):
+            if k in payload:
+                fields.append(f"{k} = %s")
+                values.append(payload[k])
+        if fields:
+            values.append(driver_id)
+            cur.execute(f"UPDATE drivers SET {', '.join(fields)} WHERE id = %s", tuple(values))
+            conn.commit()
+        return _get_driver_blocking(driver_id)
+    finally:
+        conn.close()
+
+
+def _delete_driver_blocking(driver_id: int):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM drivers WHERE id = %s", (driver_id,))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def _modify_driver_wallet_blocking(driver_id: int, delta: float):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT wallet_balance FROM drivers WHERE id = %s", (driver_id,))
+        row = cur.fetchone()
+        if not row:
+            return None
+        new_balance = float(row['wallet_balance']) + float(delta)
+        cur.execute("UPDATE drivers SET wallet_balance = %s WHERE id = %s", (new_balance, driver_id))
+        conn.commit()
+        return {"driver_id": driver_id, "wallet": new_balance}
+    finally:
+        conn.close()
+
 app = FastAPI()
+
+
+@app.middleware("http")
+async def log_requests(request, call_next):
+    print(f"[user-service] incoming {request.method} {request.url.path}")
+    resp = await call_next(request)
+    return resp
 
 @app.on_event("startup")
 async def startup_event():
@@ -133,3 +246,48 @@ async def create_user(user: UserCreate):
 @app.get("/users")
 def get_users():
     return [] # Заглушка для теста
+
+
+# Drivers CRUD
+@app.post('/drivers', response_model=Driver)
+async def create_driver(driver: DriverCreate):
+    return await run_in_threadpool(_create_driver_blocking, driver)
+
+
+@app.get('/drivers')
+async def list_drivers():
+    return await run_in_threadpool(_list_drivers_blocking)
+
+
+@app.get('/drivers/{driver_id}')
+async def get_driver(driver_id: int):
+    d = await run_in_threadpool(_get_driver_blocking, driver_id)
+    if not d:
+        raise HTTPException(status_code=404, detail='Driver not found')
+    return d
+
+
+@app.put('/drivers/{driver_id}')
+async def update_driver(driver_id: int, payload: dict = Body(...)):
+    d = await run_in_threadpool(_update_driver_blocking, driver_id, payload)
+    if not d:
+        raise HTTPException(status_code=404, detail='Driver not found')
+    return d
+
+
+@app.delete('/drivers/{driver_id}')
+async def delete_driver(driver_id: int):
+    ok = await run_in_threadpool(_delete_driver_blocking, driver_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail='Driver not found')
+    return {"ok": True}
+
+
+@app.post('/drivers/{driver_id}/wallet')
+async def modify_wallet(driver_id: int, body: dict = Body(...)):
+    # body: {"delta": float}
+    delta = float(body.get('delta', 0))
+    res = await run_in_threadpool(_modify_driver_wallet_blocking, driver_id, delta)
+    if res is None:
+        raise HTTPException(status_code=404, detail='Driver not found')
+    return res

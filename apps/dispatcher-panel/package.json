@@ -1,0 +1,20 @@
+{
+  "name": "dispatcher-panel",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "vite --port 3001",
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "react-leaflet": "4.2.1",
+    "leaflet": "1.9.4"
+  },
+  "devDependencies": {
+    "vite": "5.0.0",
+    "@vitejs/plugin-react": "4.0.0"
+  }
+}

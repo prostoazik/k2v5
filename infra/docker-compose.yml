@@ -27,12 +27,18 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - k2-network
 
-  # PostgreSQL для order-service и user-service (ИСПРАВЛЕН ОТСТУП)
+  # PostgreSQL с PostGIS для order-service и user-service
   postgres:
-    image: postgres:15-alpine
+    image: postgis/postgis:15-3.4
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -41,6 +47,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ../services/migrations/000_postgis.sql:/docker-entrypoint-initdb.d/000_postgis.sql:ro
     networks:
       - k2-network
     healthcheck: # ДОБАВЛЕН БЛОК ПРОВЕРКИ ЗДОРОВЬЯ
@@ -77,7 +84,7 @@ services:
     environment:
       NODE_ENV: development
       PORT: 8080
-      KAFKA_BROKER: kafka:29092
+      KAFKA_BROKER: kafka:9092
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -113,13 +120,13 @@ services:
       postgres:
         condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: order_db
-      KAFKA_BROKER: kafka:29092
+      KAFKA_BROKER: kafka:9092
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 10s
@@ -169,6 +176,52 @@ services:
     environment:
       MONGO_URI: mongodb://admin:admin@mongo:27017
       MONGO_DB: geo_db
+    networks:
+      - k2-network
+
+  # Matching Service (Python Kafka consumer)
+  matching-service:
+    build:
+      context: ../services/matching-service
+      dockerfile: Dockerfile
+    container_name: matching-service
+    environment:
+      KAFKA_BROKER_URL: kafka:29092
+      GEO_SERVICE_URL: http://geo-service:8001
+    depends_on:
+      - kafka
+      - geo-service
+    networks:
+      - k2-network
+
+  # Admin Panel (React dev server)
+  admin-panel:
+    image: node:18
+    container_name: admin-panel
+    working_dir: /app
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../apps/admin-panel:/app
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+    command: sh -c "npm install --no-audit --no-fund --silent || true && npm run start"
+    networks:
+      - k2-network
+
+  dispatcher-panel:
+    image: node:18
+    container_name: dispatcher-panel
+    working_dir: /app
+    ports:
+      - "3001:3001"
+    volumes:
+      - ../apps/dispatcher-panel:/app
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+    command: sh -c "npm install --no-audit --no-fund --silent || true && npm run start"
     networks:
       - k2-network
 

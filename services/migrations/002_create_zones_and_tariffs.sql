@@ -1,0 +1,16 @@
+-- create zones and tariffs tables
+CREATE TABLE IF NOT EXISTS zones (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  polygon GEOMETRY(POLYGON, 4326) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS tariffs (
+  id SERIAL PRIMARY KEY,
+  zone_id INTEGER REFERENCES zones(id) ON DELETE CASCADE,
+  base_price NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  price_per_km NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  price_per_min NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);

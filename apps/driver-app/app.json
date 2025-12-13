@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "driver-app",
+    "slug": "driver-app",
+    "platforms": ["ios","android","web"],
+    "version": "1.0.0"
+  }
+}

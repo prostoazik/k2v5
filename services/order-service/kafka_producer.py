@@ -3,17 +3,22 @@ import asyncio
 import logging
 from aiokafka import AIOKafkaProducer
 from config import settings
+import sys
+
+print("kafka_producer loaded", file=sys.stderr)
 
 logger = logging.getLogger(__name__)
 
 kafka_producer: AIOKafkaProducer = None
-kafka_available: bool = False
+kafka_available: bool = True
 
 
 async def init_kafka():
     """Инициализировать Kafka producer с retry/backoff логикой"""
     global kafka_producer
     global kafka_available
+    
+    print("Starting init_kafka", flush=True)
     
     max_retries = 3
     base_delay = 1  # начальная задержка в секундах

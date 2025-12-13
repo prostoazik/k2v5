@@ -10,13 +10,29 @@ app.use(express.json());
 
 // --- Функция для чистого проксирования ---
 const proxyToService = (targetHost, targetPort = 5000, prefixToStrip = '') => (req, res) => {
+    console.log('[Gateway] incoming', req.method, req.originalUrl, req.url)
     // 1. Настройка параметров исходящего запроса
-    // Use originalUrl to preserve full path including mount prefix
-    let path = req.originalUrl || req.url || '/';
+    // Строим путь надёжно из baseUrl + path, включая query string
+    const base = req.baseUrl || '';
+    const p = req.path || '';
+    let path = base + p;
+    if (!path) path = '/';
+    // Добавим query string если есть
+    if (req.originalUrl && req.originalUrl.includes('?')) {
+        const qs = req.originalUrl.split('?')[1];
+        if (qs && qs.length > 0) path = path + '?' + qs;
+    }
+    // Если передан prefixToStrip — удалим его от начала пути
     if (prefixToStrip) {
         try { path = path.replace(new RegExp('^' + prefixToStrip), '') } catch (e) { /* ignore */ }
         if (!path) path = '/';
     }
+    // Нормализуем путь: убираем лишние завершающие слеши (FastAPI/Starlette может отдавать редиректы)
+    if (path.length > 1 && path.endsWith('/')) {
+        path = path.replace(/\/+$/, '');
+        if (!path) path = '/';
+    }
+    console.log('[Gateway] proxying', req.method, path, '->', targetHost + ':' + targetPort)
     const options = {
         hostname: targetHost,
         port: targetPort,
@@ -35,6 +51,7 @@ const proxyToService = (targetHost, targetPort = 5000, prefixToStrip = '') => (r
     delete options.headers['transfer-encoding'];
 
     // 2. Создание исходящего запроса
+    console.log('[Gateway] forwarding options:', JSON.stringify({ hostname: options.hostname, port: options.port, path: options.path, method: options.method }))
     const proxyReq = http.request(options, (proxyRes) => {
         // Установка заголовков ответа
         res.writeHead(proxyRes.statusCode, proxyRes.headers);
@@ -50,21 +67,27 @@ const proxyToService = (targetHost, targetPort = 5000, prefixToStrip = '') => (r
     });
 
     // 4. Передача тела запроса
-    if (req.body && Object.keys(req.body).length > 0) {
-        // Записываем тело запроса в поток прокси
-        proxyReq.write(JSON.stringify(req.body));
+    try {
+        if (req.body && Object.keys(req.body).length > 0) {
+            const bodyStr = JSON.stringify(req.body);
+            proxyReq.setHeader('Content-Type', 'application/json');
+            proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyStr));
+            proxyReq.write(bodyStr);
+            proxyReq.end();
+        } else {
+            // Для запросов без JSON-тукста — пробуем поток (если тело уже прочитано express, pipe не поможет)
+            proxyReq.end();
+        }
+    } catch (err) {
+        proxyReq.end();
     }
-    
-    proxyReq.end(); // Отправка запроса
 };
 
 
 // --- Конфигурация маршрутизации ---
 
-// 1. Маршруты для пользователей (User Service) — используем чистый http-прокси
-const userServiceProxy = proxyToService('user-service', 5000);
-app.post('/users', userServiceProxy);
-app.get('/users', userServiceProxy);
+// 1. Маршруты для пользователей (User Service)
+app.use('/users', proxyToService('user-service', 5000, '/users'));
 
 // 2. Маршруты для заказов (Order Service)
 // ПРИМЕЧАНИЕ: Здесь нужно будет добавить логику pathRewrite, если потребуется.
@@ -75,11 +98,26 @@ app.get('/users', userServiceProxy);
 // чтобы не усложнять, пока мы чиним /users
 
 // 2. Маршруты для заказов (Order Service)
-app.use('/orders', proxyToService('order-service', 8000));
+app.use('/orders', proxyToService('order-service', 8000, '/orders'));
 
 
 // 3. Маршруты для гео-данных (Geo Service)
-app.use('/geo', proxyToService('geo-service', 8001));
+app.use('/geo', proxyToService('geo-service', 8001, '/geo'));
+
+// `/drivers/nearby` -> geo-service (nearby search)
+app.use('/drivers/nearby', proxyToService('geo-service', 8001));
+
+// Общие драйверские CRUD маршруты -> user-service
+app.use('/drivers', proxyToService('user-service', 5000));
+
+// Панель администратора (frontend dev server)
+app.use('/admin', proxyToService('admin-panel', 3000, '/admin'));
+
+// Диспетчерская панель
+app.use('/dispatcher', proxyToService('dispatcher-panel', 3001, '/dispatcher'));
+
+// Оставим место для других сервисов (matching, user-admin и т.д.)
+app.use('/matching', proxyToService('matching-service', 9000, '/matching'));
 
 
 // 4. Health Check для самого шлюза

@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "client-app",
+    "slug": "client-app",
+    "platforms": ["ios","android","web"],
+    "version": "1.0.0"
+  }
+}
