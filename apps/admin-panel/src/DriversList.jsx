@@ -11,7 +11,7 @@ export default function DriversList(){
 
   async function fetchDrivers(){
     try{
-      const res = await fetch('/drivers')
+      const res = await fetch('http://localhost:8080/drivers')
       const data = await res.json()
       setDrivers(Array.isArray(data)?data:[])
     }catch(e){ console.error(e) }
@@ -19,7 +19,7 @@ export default function DriversList(){
 
   async function createDriver(){
     try{
-      const res = await fetch('/drivers', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, phone, wallet:0})})
+      const res = await fetch('http://localhost:8080/drivers', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, phone, wallet:0})})
       if(!res.ok) throw new Error('create failed')
       setName('')
       setPhone('')
@@ -29,7 +29,7 @@ export default function DriversList(){
 
   async function modifyWallet(id){
     try{
-      const res = await fetch(`/drivers/${id}/wallet`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({delta: Number(delta)})})
+      const res = await fetch(`http://localhost:8080/drivers/${id}/wallet`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({delta: Number(delta)})})
       if(!res.ok) throw new Error('wallet failed')
       setDelta(0)
       fetchDrivers()

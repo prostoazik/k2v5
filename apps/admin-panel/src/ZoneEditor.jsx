@@ -16,7 +16,7 @@ export default function ZoneEditor(){
 
   async function fetchZones(){
     try{
-      const res = await fetch('/orders/zones')
+      const res = await fetch('http://localhost:8080/orders/zones')
       const data = await res.json()
       setZones(Array.isArray(data)?data:[])
     }catch(e){ console.error('fetchZones', e) }
@@ -38,7 +38,7 @@ export default function ZoneEditor(){
 
   async function saveZone(payload){
     try{
-      const res = await fetch('/orders/zones', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)})
+      const res = await fetch('http://localhost:8080/orders/zones', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)})
       if(!res.ok) throw new Error('Failed to save zone')
       await fetchZones()
       alert('Zone saved')

@@ -15,7 +15,7 @@ export default function MapView(){
   async function fetchDrivers(){
     try{
       // Use gateway endpoint; adjust path if needed
-      const res = await fetch('/drivers/nearby?lat=55.75&lon=37.61&radius_km=10')
+      const res = await fetch('http://localhost:8080/drivers/nearby?lat=55.75&lon=37.61&radius_km=10')
       const data = await res.json()
       setDrivers(Array.isArray(data)?data:[])
     }catch(e){ console.error('fetchDrivers', e) }
