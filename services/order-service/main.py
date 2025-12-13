@@ -8,6 +8,7 @@ from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
 from fastapi import Body
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from pathlib import Path
 from config import settings
 from database import get_db, init_db, engine
 from models import Order
@@ -26,8 +27,23 @@ print("app created", file=sys.stderr)
 
 async def startup():
     print("Starting startup", file=sys.stderr)
+    # Apply SQL migrations (if any) before initializing DB models
+    migrations_dir = Path(__file__).resolve().parent / ".." / "migrations"
+    migrations_dir = migrations_dir.resolve()
+    if migrations_dir.exists():
+        sql_files = sorted(migrations_dir.glob("*.sql"))
+        for f in sql_files:
+            try:
+                sql_text = f.read_text()
+                with engine.begin() as conn:
+                    conn.execute(text(sql_text))
+                print(f"Applied migration: {f.name}", file=sys.stderr)
+            except Exception as e:
+                print(f"Warning: failed to apply migration {f.name}: {e}", file=sys.stderr)
+
     init_db()
     print("init_db done", file=sys.stderr)
+
     # Ensure PostGIS extension exists (best-effort)
     try:
         with engine.begin() as conn:
